@@ -9,6 +9,7 @@ import androidx.test.runner.lifecycle.Stage
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiSelector
 import androidx.test.uiautomator.Until
 import java.io.File
 import java.util.regex.Pattern
@@ -86,13 +87,11 @@ open class ScreenshotFixture {
             device.swipe(device.displayWidth * 9 / 10, device.displayHeight * 2 / 3,
                 device.displayWidth / 10, device.displayHeight * 2 / 3, 30)
         }
-        val widget = device.findObject(By.res(context.packageName, "widget_root"))
-        checkNotNull(widget) { "Pinned widget was not found on the launcher pages" }
         assertTrue("Widget fixture did not render",
             device.wait(Until.hasObject(By.text("Renew library books")), timeout))
-        // Launcher3 / Pixel Launcher expose resize handles after a long press.
-        // Grow the real widget to show every task without scrolling.
-        widget.longClick()
+        // Look up the widget at long press time because the launcher can replace it as the rows load.
+        val widget = device.findObject(UiSelector().resourceId("${context.packageName}:id/widget_root"))
+        check(widget.longClick()) { "Pinned widget could not be long-pressed" }
         val bottom = device.wait(Until.findObject(By.res(Pattern.compile(".*:id/widget_resize_bottom_handle"))), 3000)
         if (bottom != null) {
             val point = bottom.visibleCenter

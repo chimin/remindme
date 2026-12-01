@@ -25,6 +25,8 @@ class WidgetTaskNavigator extends StatefulWidget {
 }
 
 class _WidgetTaskNavigatorState extends State<WidgetTaskNavigator> {
+  static final _addTaskUri = Uri.parse('remindme://task/add');
+
   StreamSubscription<Uri?>? _subscription;
   TasksRepository? _repository;
   Uri? _pending;
@@ -91,6 +93,7 @@ class _WidgetTaskNavigatorState extends State<WidgetTaskNavigator> {
         !repo.initialized ||
         !repo.signedIn ||
         _pending == null ||
+        (_pending == _addTaskUri && repo.selectedTasklistId == null) ||
         _opening ||
         _scheduled) {
       return;
@@ -113,7 +116,9 @@ class _WidgetTaskNavigatorState extends State<WidgetTaskNavigator> {
     final repo = _repository!;
     final uri = _pending;
     final navigator = widget.navigatorKey.currentState;
+    final selectedListId = repo.selectedTasklistId;
     if (uri == null ||
+        (uri == _addTaskUri && selectedListId == null) ||
         navigator == null ||
         !repo.initialized ||
         !repo.signedIn) {
@@ -127,6 +132,10 @@ class _WidgetTaskNavigatorState extends State<WidgetTaskNavigator> {
     _activeRoute = null;
     _activeUri = null;
     try {
+      if (uri == _addTaskUri && selectedListId != null) {
+        _pushEditor(navigator, uri, selectedListId);
+        return;
+      }
       final listId = uri.queryParameters['taskListId'];
       final taskId = uri.queryParameters['taskId'];
       if (uri.scheme != 'remindme' ||
@@ -159,13 +168,7 @@ class _WidgetTaskNavigatorState extends State<WidgetTaskNavigator> {
       }
       await repo.selectTasklist(listId);
       if (!_isCurrent(generation)) return;
-      final selectedTask = task;
-      final route = MaterialPageRoute<void>(
-        builder: (_) => TaskEditScreen(taskListId: listId, task: selectedTask),
-      );
-      _activeUri = uri;
-      _activeRoute = route;
-      unawaited(navigator.push(route));
+      _pushEditor(navigator, uri, listId, task: task);
     } catch (error, stack) {
       logError('Unable to open widget task', error, stack);
       if (_isCurrent(generation)) _showUnavailable();
@@ -174,6 +177,20 @@ class _WidgetTaskNavigatorState extends State<WidgetTaskNavigator> {
       _openingUri = null;
       _schedule();
     }
+  }
+
+  void _pushEditor(
+    NavigatorState navigator,
+    Uri uri,
+    String listId, {
+    Task? task,
+  }) {
+    final route = MaterialPageRoute<void>(
+      builder: (_) => TaskEditScreen(taskListId: listId, task: task),
+    );
+    _activeUri = uri;
+    _activeRoute = route;
+    unawaited(navigator.push(route));
   }
 
   void _showUnavailable() {

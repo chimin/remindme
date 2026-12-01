@@ -28,6 +28,24 @@ class ScenarioContext : ScreenshotFixture() {
         error("Widget task was not visible: $title")
     }
 
+    fun tapWidgetAddButton() {
+        device.pressHome()
+        device.waitForIdle()
+        val selector = By.res(context.packageName, "widget_add_task")
+            .desc(context.getString(R.string.task_widget_add_task))
+        repeat(10) {
+            val button = device.wait(Until.findObject(selector), 1000)
+            if (button != null) {
+                button.click()
+                return
+            }
+            device.swipe(device.displayWidth * 9 / 10, device.displayHeight * 2 / 3,
+                device.displayWidth / 10, device.displayHeight * 2 / 3, 30)
+            device.waitForIdle()
+        }
+        error("Widget Add task button was not visible")
+    }
+
     fun publishLegacyViews() {
         if (!legacyService) return
         val manager = AppWidgetManager.getInstance(context)

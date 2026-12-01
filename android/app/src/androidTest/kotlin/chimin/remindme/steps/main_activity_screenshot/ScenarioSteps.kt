@@ -27,7 +27,8 @@ class ScenarioSteps {
         val name = when {
             scenario.name.contains("legacy service") -> "widget_task_editor/widget_task_editor_when_opened_from_legacy_widget"
             scenario.name.startsWith("widgetTap") -> "widget_task_editor/widget_task_editor_when_opened_from_widget"
-            scenario.name.contains("add task") -> "task_edit_screen/task_edit_screen_when_adding_task"
+            scenario.name.contains("add task") || scenario.name.startsWith("widgetAdd") ->
+                "task_edit_screen/task_edit_screen_when_adding_task"
             else -> "task_home_screen/task_home_screen_when_four_dated_tasks_exist"
         }
         state.capture("${name}_FAILED.png")
@@ -109,6 +110,35 @@ class ScenarioSteps {
         assertTrue(device.wait(Until.hasObject(By.descContains("Edit task")), timeout))
         assertTrue("Warm widget tap did not open the requested task",
             device.wait(Until.hasObject(By.text("Pick up groceries")), timeout))
+    }
+
+    @When("the widget add button is tapped after closing the activity")
+    fun tapColdAddButton(): Unit = with(state) {
+        finishFixtureActivities()
+        tapWidgetAddButton()
+    }
+
+    @When("the widget add button is tapped with the app running")
+    fun tapWarmAddButton() {
+        state.tapWidgetAddButton()
+    }
+
+    @Then("a blank new task editor opens with a save action")
+    fun checkNewTaskEditor(): Unit = with(state) {
+        assertTrue("Widget add button did not open the new task editor",
+            device.wait(Until.hasObject(By.descContains("New task")), timeout))
+        assertTrue("New task title field was not empty",
+            device.wait(Until.hasObject(By.clazz("android.widget.EditText")
+                .focused(true).text("")), timeout))
+        assertTrue("Save action missing",
+            device.wait(Until.hasObject(By.desc("Save task")), timeout))
+    }
+
+    @When("the new task editor is closed")
+    fun closeNewTaskEditor(): Unit = with(state) {
+        val back = device.wait(Until.findObject(By.desc("Back")), timeout)
+        checkNotNull(back) { "New task editor Back button was not accessible" }
+        back.click()
     }
 
     @When("back is pressed from the widget task editor")

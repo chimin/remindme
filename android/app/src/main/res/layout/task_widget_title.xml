@@ -2,12 +2,16 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:orientation="vertical">
+    android:gravity="center_vertical"
+    android:orientation="horizontal">
 
     <TextView
         android:id="@+id/task_list_title"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:ellipsize="end"
+        android:maxLines="1"
         android:paddingStart="4dp"
         android:paddingEnd="4dp"
         android:paddingTop="2dp"
@@ -15,5 +19,14 @@
         android:textSize="20sp"
         android:textColor="@color/widget_task_list_title"
         android:textStyle="bold" />
+
+    <ImageButton
+        android:id="@+id/widget_add_task"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/task_widget_add_task"
+        android:scaleType="center"
+        android:src="@drawable/ic_widget_add_task" />
 
 </LinearLayout>

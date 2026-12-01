@@ -30,7 +30,7 @@ import org.json.JSONObject
  * `title`), a group header (`type: "header"`, with a `category` of
  * "today" / "overdue" / "noDueDate" / "future") or a task (`type: "task"`,
  * with a `title`, `completed` flag, `id`, and `taskListId`). Task taps open
- * their editor; other widget surfaces open the home screen.
+ * their editor. The add button opens a new task, and the title opens the home screen.
  *
  * `onUpdate` is intentionally defensive: any per-item or per-widget rendering
  * error is logged and skipped so the widget always loads (showing at least the
@@ -218,6 +218,11 @@ class TaskWidgetProvider : AppWidgetProvider() {
         setOnClickPendingIntent(R.id.widget_root, pending)
         setOnClickPendingIntent(R.id.empty_view, pending)
       }
+      val addTask = HomeWidgetLaunchIntent.getActivity(
+        context, MainActivity::class.java, Uri.parse("remindme://task/add"),
+      )
+      setOnClickPendingIntent(R.id.widget_add_task, addTask)
+      setInt(R.id.widget_add_task, "setColorFilter", colorConfig.textColor)
       setInt(R.id.empty_view, "setTextColor", colorConfig.textColor)
       setViewVisibility(R.id.empty_view, View.VISIBLE)
     }
