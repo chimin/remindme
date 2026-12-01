@@ -115,12 +115,25 @@ Future<void> theFinalResultShouldOpenThePickerFromTheFieldSurface(
   ScenarioState state,
 ) => state.advance();
 
-Future<void> theSelectedDueDateIsAccepted(ScenarioState state) =>
-    state.advance();
+Future<void> aValidDueDateIsAcceptedAfterInvalidManualEntry(
+  ScenarioState state,
+) => state.advance();
 
 Future<void> theDueDateIsCleared(ScenarioState state) => state.advance();
 
 Future<void> theTaskWithoutADueDateIsSaved(ScenarioState state) =>
+    state.advance();
+
+Future<void> aTaskDueInAnotherMonth(ScenarioState state) async {
+  await state.prepare('22');
+}
+
+Future<void> thePickerShouldShowTheTodayShortcut(ScenarioState state) =>
+    state.advance();
+
+Future<void> theUserTapsToday(ScenarioState state) => state.advance();
+
+Future<void> thePickerShouldCloseAndSetTheDueDateToToday(ScenarioState state) =>
     state.advance();
 
 Future<void> anIncompleteTaskWithEditorActions(ScenarioState state) async {

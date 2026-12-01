@@ -12,6 +12,7 @@ import 'package:googleapis/tasks/v1.dart';
 import 'package:provider/provider.dart';
 
 import 'package:remindme/screens/task_edit_screen.dart';
+import 'package:remindme/widgets/due_date_picker_dialog.dart';
 import 'package:remindme/services/tasks_repository.dart';
 import 'package:remindme/models/task_metadata.dart';
 
@@ -433,7 +434,7 @@ ScenarioCases defineScenarios() {
         for (final offset in [const Offset(8, 8), const Offset(100, 32)]) {
           await tester.tapAt(tester.getTopLeft(field) + offset);
           await tester.pumpAndSettle();
-          expect(find.byType(DatePickerDialog), findsOneWidget);
+          expect(find.byType(DueDatePickerDialog), findsOneWidget);
           await tester.tap(find.text('Cancel'));
           await tester.pumpAndSettle();
         }
@@ -441,11 +442,30 @@ ScenarioCases defineScenarios() {
           await tester.tap(find.text('No due date'));
           await tester.pumpAndSettle();
           state.next = () async {
-            expect(find.byType(DatePickerDialog), findsOneWidget);
+            expect(find.byType(DueDatePickerDialog), findsOneWidget);
             state.next = () async {
-              await tester.tap(find.text('OK'));
+              final picker = find.byType(DueDatePickerDialog);
+              final labels = MaterialLocalizations.of(tester.element(picker));
+              await tester.tap(find.byTooltip(labels.inputDateModeButtonLabel));
+              await tester.pumpAndSettle();
+              final input = find.descendant(
+                of: picker,
+                matching: find.byType(TextFormField),
+              );
+              await tester.enterText(input, 'invalid');
+              await tester.tap(find.text(labels.okButtonLabel));
+              await tester.pumpAndSettle();
+              expect(picker, findsOneWidget);
+              expect(find.text(labels.invalidDateFormatLabel), findsOneWidget);
+
+              await tester.enterText(
+                input,
+                labels.formatCompactDate(DateTime.now()),
+              );
+              await tester.tap(find.text(labels.okButtonLabel));
               await tester.pumpAndSettle();
               state.next = () async {
+                expect(picker, findsNothing);
                 expect(find.text('Today'), findsOneWidget);
                 expect(
                   tester.getSize(field).height,
@@ -456,7 +476,7 @@ ScenarioCases defineScenarios() {
                   await tester.pumpAndSettle();
                   state.next = () async {
                     expect(find.text('No due date'), findsOneWidget);
-                    expect(find.byType(DatePickerDialog), findsNothing);
+                    expect(find.byType(DueDatePickerDialog), findsNothing);
                     state.next = () async {
                       await tester.tap(find.byTooltip('Save task'));
                       await tester.pumpAndSettle();
@@ -468,6 +488,59 @@ ScenarioCases defineScenarios() {
                 };
               };
             };
+          };
+        };
+      };
+    };
+  };
+
+  scenarios['22'] = (state) async {
+    final tester = state.tester!;
+    final repo = RecordingTasksRepository();
+    final todayButton = find.widgetWithText(TextButton, 'Today');
+    final picker = find.byType(DueDatePickerDialog);
+    await pumpEditor(
+      tester,
+      repo,
+      task: Task(
+        id: 'task',
+        title: 'Water plants',
+        due: '2025-04-10T00:00:00.000Z',
+      ),
+    );
+    state.next = () async {
+      await tester.tap(find.byKey(const ValueKey('due_date_field')));
+      await tester.pumpAndSettle();
+      state.next = () async {
+        expect(picker, findsOneWidget);
+        expect(todayButton.hitTestable(), findsOneWidget);
+        final todayCenter = tester.getCenter(todayButton);
+        final cancelCenter = tester.getCenter(
+          find.widgetWithText(TextButton, 'Cancel'),
+        );
+        final okCenter = tester.getCenter(find.widgetWithText(TextButton, 'OK'));
+        expect(todayCenter.dy, cancelCenter.dy);
+        expect(todayCenter.dy, okCenter.dy);
+        expect(todayCenter.dx, lessThan(cancelCenter.dx));
+        expect(cancelCenter.dx, lessThan(okCenter.dx));
+        await expectLater(
+          find.byType(Overlay),
+          matchesGoldenFile(
+            '../../features/screenshots/task_edit_screen/task_edit_screen_when_date_picker_open.png',
+          ),
+        );
+        state.next = () async {
+          await tester.tap(todayButton);
+          await tester.pumpAndSettle();
+          state.next = () async {
+            expect(picker, findsNothing);
+            expect(
+              find.descendant(
+                of: find.byKey(const ValueKey('due_date_field')),
+                matching: find.text('Today'),
+              ),
+              findsOneWidget,
+            );
           };
         };
       };
@@ -557,7 +630,7 @@ ScenarioCases defineScenarios() {
           await tester.tap(find.byKey(const ValueKey('due_date_field')));
           await tester.pumpAndSettle();
           state.next = () async {
-            expect(find.byType(DatePickerDialog), findsNothing);
+            expect(find.byType(DueDatePickerDialog), findsNothing);
             await expectLater(
               find.byKey(const ValueKey('editor')),
               matchesGoldenFile(

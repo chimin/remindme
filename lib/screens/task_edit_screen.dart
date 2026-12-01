@@ -7,6 +7,7 @@ import '../models/task_metadata.dart';
 import '../utils/log.dart';
 import '../utils/task_grouping.dart';
 import '../widgets/delete_task_confirmation_dialog.dart';
+import '../widgets/due_date_picker_dialog.dart';
 
 class TaskEditScreen extends StatefulWidget {
   final String taskListId;
@@ -206,14 +207,17 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
   }
 
   Future<void> _pickDueDate() async {
-    final now = DateTime.now();
-    final picked = await showDatePicker(
+    final today = DateUtils.dateOnly(DateTime.now());
+    final picked = await showDialog<DateTime>(
       context: context,
-      initialDate: _dueDate ?? now,
-      firstDate: DateTime(2000),
-      lastDate: DateTime(2100),
+      builder: (context) => DueDatePickerDialog(
+        initialDate: _dueDate ?? today,
+        today: today,
+        firstDate: DateTime(2000),
+        lastDate: DateTime(2100),
+      ),
     );
-    if (picked != null) {
+    if (mounted && picked != null) {
       setState(() => _dueDate = picked);
     }
   }

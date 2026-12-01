@@ -96,7 +96,7 @@ Feature: task edit screen
       When the user taps No due date
       Then the final result should open the picker from the field surface
 
-      When the selected due date is accepted
+      When a valid due date is accepted after invalid manual entry
       Then the final result should open the picker from the field surface
 
       When the due date is cleared
@@ -104,6 +104,14 @@ Feature: task edit screen
 
       When the task without a due date is saved
       Then the final result should open the picker from the field surface
+
+    Scenario: Today should set the due date when tapped from another month
+      Given a task due in another month
+      When the due date field is tapped
+      Then the picker should show the Today shortcut
+
+      When the user taps Today
+      Then the picker should close and set the due date to today
 
   Rule: Marking tasks completed
 
