@@ -27,16 +27,16 @@ Feature: Main activity screenshots
       When back is pressed from the widget task editor
       Then the task home opens without an older editor
 
-    @api31
-    Scenario: widgetAdd should open the new task screen when the app is cold or already running
+    @api31 @widget_add
+    Scenario: widgetAdd should open the Add Task page when the widget + button is tapped
       Given the current widget navigation fixture is selected
-      When the widget add button is tapped after closing the activity
+      When the widget + button is tapped after closing the activity
       Then a blank new task editor opens with a save action
 
       When the new task editor is closed
       Then the task home opens without an older editor
 
-      When the widget add button is tapped with the app running
+      When the widget + button is tapped with the app running
       Then a blank new task editor opens with a save action
 
       When the new task editor is closed

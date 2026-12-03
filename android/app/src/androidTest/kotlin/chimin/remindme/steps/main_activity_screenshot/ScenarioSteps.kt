@@ -112,13 +112,13 @@ class ScenarioSteps {
             device.wait(Until.hasObject(By.text("Pick up groceries")), timeout))
     }
 
-    @When("the widget add button is tapped after closing the activity")
+    @When("the widget + button is tapped after closing the activity")
     fun tapColdAddButton(): Unit = with(state) {
         finishFixtureActivities()
         tapWidgetAddButton()
     }
 
-    @When("the widget add button is tapped with the app running")
+    @When("the widget + button is tapped with the app running")
     fun tapWarmAddButton() {
         state.tapWidgetAddButton()
     }
@@ -126,12 +126,12 @@ class ScenarioSteps {
     @Then("a blank new task editor opens with a save action")
     fun checkNewTaskEditor(): Unit = with(state) {
         assertTrue("Widget add button did not open the new task editor",
-            device.wait(Until.hasObject(By.descContains("New task")), timeout))
+            device.wait(Until.hasObject(By.pkg(context.packageName).descContains("New task")), timeout))
         assertTrue("New task title field was not empty",
-            device.wait(Until.hasObject(By.clazz("android.widget.EditText")
+            device.wait(Until.hasObject(By.pkg(context.packageName).clazz("android.widget.EditText")
                 .focused(true).text("")), timeout))
         assertTrue("Save action missing",
-            device.wait(Until.hasObject(By.desc("Save task")), timeout))
+            device.wait(Until.hasObject(By.pkg(context.packageName).desc("Save task")), timeout))
     }
 
     @When("the new task editor is closed")
