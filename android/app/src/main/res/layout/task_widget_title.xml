@@ -23,7 +23,7 @@
     <ImageButton
         android:id="@+id/widget_add_task"
         android:layout_width="40dp"
-        android:layout_height="40dp"
+        android:layout_height="match_parent"
         android:background="?android:attr/selectableItemBackgroundBorderless"
         android:contentDescription="@string/task_widget_add_task"
         android:scaleType="center"
