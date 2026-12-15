@@ -1,73 +1,8 @@
-import 'dart:async';
-import 'dart:ui';
-import 'package:flutter/widgets.dart';
-
-import 'package:workmanager/workmanager.dart';
-
-import 'tasks_repository.dart';
-import 'google_account_provider.dart';
-import 'task_storage_lease.dart';
-import 'widget_service.dart';
 import '../utils/log.dart';
+import 'google_account_provider.dart';
+import 'tasks_repository.dart';
 
-/// Name of the recurring background sync task.
-const String _kSyncTask = 'remindme_sync';
-
-@pragma('vm:entry-point')
-void callbackDispatcher() {
-  WidgetsFlutterBinding.ensureInitialized();
-  DartPluginRegistrant.ensureInitialized();
-  Workmanager().executeTask((taskName, inputData) async {
-    if (taskName != _kSyncTask) return true;
-    return runBackgroundSync();
-  });
-}
-
-Future<bool> runBackgroundSync({
-  TaskStorageLease? storageLease,
-  TasksRepository Function(TaskStorageLease lease)? repositoryFactory,
-}) async {
-  final lease = storageLease ?? TaskStorageLease();
-  if (!await lease.acquire(wait: false)) return false;
-  TasksRepository? repository;
-  try {
-    repository =
-        repositoryFactory?.call(lease) ?? TasksRepository(storageLease: lease);
-    await repository.init();
-    if (!repository.initialized || repository.initializationError != null) {
-      return false;
-    }
-    await repository.refreshReminders();
-    if (!repository.hasLinkedAccount || repository.requiresReconnect) {
-      return true;
-    }
-    final id = repository.selectedTasklistId;
-    if (id == null) return true;
-    await SyncService(repository).sync(tasklistId: id);
-    final lists = repository.cachedTaskLists.where((list) => list.id == id);
-    await WidgetService.updateWidget(
-      await repository.getCachedTasks(id),
-      taskListId: id,
-      taskListName: lists.isEmpty ? 'Tasks' : lists.first.title,
-    );
-    return true;
-  } on AccountException catch (error) {
-    return error.reason == AccountFailure.interactionRequired ||
-        error.reason == AccountFailure.mismatch;
-  } catch (error, stack) {
-    logError('Background sync deferred', error, stack);
-    return false;
-  } finally {
-    try {
-      await repository?.close();
-    } finally {
-      repository?.dispose();
-      lease.release();
-    }
-  }
-}
-
-/// Orchestrates background sync between the local Hive cache and Google Tasks.
+/// Orchestrates sync between the local Hive cache and Google Tasks.
 ///
 /// Pushes pending local changes to the remote API first, then pulls remote
 /// changes into the cache using last-write-wins conflict resolution.
@@ -76,19 +11,6 @@ class SyncService {
 
   final TasksRepository _repository;
   final Map<String, Future<void>> _inFlight = {};
-
-  /// Initializes workmanager and schedules the once-per-day periodic sync.
-  ///
-  /// Must be called after [WidgetsFlutterBinding.ensureInitialized].
-  Future<void> init() async {
-    await Workmanager().initialize(callbackDispatcher);
-    await Workmanager().registerPeriodicTask(
-      _kSyncTask,
-      _kSyncTask,
-      frequency: const Duration(hours: 24),
-      constraints: Constraints(networkType: NetworkType.connected),
-    );
-  }
 
   /// Performs a full push (local -> remote) then pull (remote -> local) sync
   /// for the currently selected tasklist.

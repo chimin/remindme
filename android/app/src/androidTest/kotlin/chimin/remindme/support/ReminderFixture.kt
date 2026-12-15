@@ -1,31 +1,27 @@
-package chimin.remindme.steps.daily_reminders
+package chimin.remindme.support
 
-import chimin.remindme.*
 import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
+import chimin.remindme.reminders.DailyReminderTask
 import org.json.JSONObject
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
 import java.util.Calendar
 import java.util.TimeZone
 
-class ScenarioContext {
+open class ReminderFixture {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val context = instrumentation.targetContext
     val device = UiDevice.getInstance(instrumentation)
     val manager get() = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-    var snapshotSaved = false
-    var previousState: String? = null
-    lateinit var now: Calendar
-    lateinit var next: Calendar
-    lateinit var snapshot: JSONObject
-    lateinit var summary: Pair<String, List<String>>
-    val occurrences = mutableListOf<Pair<Calendar, Calendar>>()
-    lateinit var channel: android.app.NotificationChannel
-    var disabledNotification = false
-    val restoredAlarms = mutableListOf<Pair<Boolean, String>>()
+
+    fun alarmEntries(): List<String> {
+        val lines = device.executeShellCommand("dumpsys alarm").lines()
+        return lines.indices.filter { lines[it].trim() == "tag=*walarm*:chimin.remindme.DAILY_REMINDER" }
+            .map { lines[it - 1].substringAfter("Alarm{") + " " + lines[it + 1].trim() }
+    }
 
     fun fixture(): JSONObject {
         val today = Calendar.getInstance()
@@ -55,5 +51,31 @@ class ScenarioContext {
         Calendar.getInstance(TimeZone.getTimeZone(zone)).apply {
             clear(); set(year, month - 1, day, hour, minute, 0)
         }
+}
 
+class ReminderHooks : ReminderFixture() {
+    private var snapshotSaved = false
+    private var previousState: String? = null
+    private var previousAlert = 0
+
+    @io.cucumber.java.Before("@daily_reminders")
+    fun rememberState() {
+        val prefs = context.getSharedPreferences("daily_reminders", Context.MODE_PRIVATE)
+        previousState = prefs.getString("state", null)
+        previousAlert = prefs.getInt("lastAlertDay", 0)
+        snapshotSaved = true
+        DailyReminderTask.replace(context, JSONObject("{}"))
+        waitForNotification(false)
+    }
+
+    @io.cucumber.java.After("@daily_reminders")
+    fun restoreState() {
+        if (snapshotSaved && InstrumentationRegistry.getArguments().getString("armDailyReminder") != "true") {
+            DailyReminderTask.replace(context, JSONObject(previousState ?: "{}"))
+            val editor = context.getSharedPreferences("daily_reminders", Context.MODE_PRIVATE).edit()
+            if (previousAlert == 0) editor.remove("lastAlertDay") else editor.putInt("lastAlertDay", previousAlert)
+            editor.commit()
+            device.pressHome()
+        }
+    }
 }

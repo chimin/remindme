@@ -1,12 +1,10 @@
-import '../scenario_runner.dart';
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:remindme/services/task_storage_lease.dart';
-import 'package:remindme/services/google_account_provider.dart';
-
 import 'package:remindme/services/sync_service.dart';
 import 'package:remindme/services/tasks_repository.dart';
+
+import '../scenario_runner.dart';
 
 class FakeRepo extends TasksRepository {
   String? selectedId = 'list-1';
@@ -53,104 +51,10 @@ class FakeRepo extends TasksRepository {
   }
 }
 
-class _WorkerRepository extends FakeRepo {
-  _WorkerRepository(this.lease);
-  final TaskStorageLease lease;
-  bool linked = true;
-  bool reconnect = false;
-  bool closed = false;
-  Object? failure;
-  @override
-  bool get hasLinkedAccount => linked;
-  @override
-  bool get requiresReconnect => reconnect;
-  @override
-  Future<void> init() async {
-    initialized = true;
-  }
-
-  @override
-  Future<void> pullFromRemote(String id) async {
-    if (failure != null) throw failure!;
-    await super.pullFromRemote(id);
-  }
-
-  @override
-  Future<void> close() async {
-    closed = true;
-    lease.release();
-  }
-}
-
 ScenarioCases defineScenarios() {
   final scenarios = <String, ScenarioFactory>{};
 
   TestWidgetsFlutterBinding.ensureInitialized();
-  scenarios['0'] = (state) async {
-    state.next = () async {
-      final foreground = TaskStorageLease();
-      await foreground.acquire();
-      var created = false;
-      try {
-        expect(
-          await runBackgroundSync(
-            repositoryFactory: (lease) {
-              created = true;
-              return _WorkerRepository(lease);
-            },
-          ),
-          isFalse,
-        );
-        expect(created, isFalse);
-      } finally {
-        foreground.release();
-      }
-
-      state.next = () async {};
-    };
-  };
-  scenarios['1'] = (state) async {
-    state.next = () async {
-      late _WorkerRepository repository;
-      state.next = () async {
-        expect(
-          await runBackgroundSync(
-            repositoryFactory: (lease) =>
-                repository = _WorkerRepository(lease)..linked = false,
-          ),
-          isTrue,
-        );
-        expect(repository.closed, isTrue);
-        expect(repository.pulled, isFalse);
-        state.next = () async {
-          final lease = TaskStorageLease();
-          state.next = () async {
-            expect(await lease.acquire(wait: false), isTrue);
-            lease.release();
-          };
-        };
-      };
-    };
-  };
-  scenarios['2'] = (state) async {
-    state.next = () async {
-      late _WorkerRepository repository;
-      state.next = () async {
-        expect(
-          await runBackgroundSync(
-            repositoryFactory: (lease) => repository = _WorkerRepository(lease)
-              ..failure = const AccountException(
-                AccountFailure.interactionRequired,
-                'Reconnect',
-              ),
-          ),
-          isTrue,
-        );
-        expect(repository.closed, isTrue);
-      };
-    };
-  };
-
   scenarios['3'] = (state) async {
     state.next = () async {
       final fake = FakeRepo()..pendingPull = Completer<void>();

@@ -4,13 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import 'services/background_sync_scheduler.dart';
 import 'services/sync_service.dart';
 import 'services/reminder_service.dart';
 import 'services/auth_repository.dart';
 import 'services/tasks_repository.dart';
 import 'screens/login_screen.dart';
 import 'screens/task_home_screen.dart';
-import 'utils/log.dart';
 import 'widgets/widget_task_navigator.dart';
 
 Future<void> main() => startApp();
@@ -35,16 +35,8 @@ Future<void> startApp({AuthRepository? authRepository}) async {
         await repo.refreshReminders(notifyNow: true);
       }
     }());
-    unawaited(_initializeBackgroundSync(syncService));
+    unawaited(scheduleBackgroundSync());
   });
-}
-
-Future<void> _initializeBackgroundSync(SyncService service) async {
-  try {
-    await service.init();
-  } catch (error, stack) {
-    logError('Unable to schedule background sync', error, stack);
-  }
 }
 
 class MyApp extends StatefulWidget {

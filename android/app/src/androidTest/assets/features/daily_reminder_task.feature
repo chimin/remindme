@@ -1,32 +1,5 @@
-@daily_reminders
-Feature: Daily reminders
-
-  Rule: Local scheduling
-
-    Scenario: nextOccurrence should use tomorrow when time has passed
-      Given the Singapore clock is at the reminder time
-      When the next eight oclock reminder is calculated
-      Then the reminder is tomorrow at eight
-
-    Scenario: nextOccurrence should preserve local hour when DST starts
-      Given the New York clock is before the spring transition
-      When the next morning reminder is calculated across DST
-      Then the reminder keeps eight oclock after twenty two hours
-
-    Scenario: nextOccurrence should restore chosen hour when today has missing DST hour
-      Given the New York clock is after the missing spring hour
-      When the next two thirty reminder is calculated
-      Then the reminder uses two thirty tomorrow
-
-    Scenario: nextOccurrence should use local date when timezone changes
-      Given three local timezones are available
-      When the reminder is calculated one minute before eight in each timezone
-      Then each reminder keeps the local date and is one minute away
-
-    Scenario: nextOccurrence should skip repeated hour when reminder already fired
-      Given the New York clock is in the repeated autumn hour
-      When the already fired one thirty reminder is calculated
-      Then the repeated hour is skipped until tomorrow
+@daily_reminders @daily_reminder_task
+Feature: Daily reminder task
 
   Rule: Notification summaries
 
@@ -97,7 +70,7 @@ Feature: Daily reminders
 
     Scenario: replace should post and keep summary when the app opens and tasks refresh
       Given notification permission is granted for refresh
-      When the app opens with immediate reminders enabled
+      When the app opens after the reminder time
       Then a reminder notification is posted immediately
 
       When the grocery task title is refreshed
@@ -106,20 +79,56 @@ Feature: Daily reminders
       When reminders are disabled while immediate delivery is requested
       Then the refreshed reminder notification is removed
 
-  Rule: Alarm restoration and settings
+  Rule: Catch up on opening and recovery
 
-    Scenario: receive should restore one alarm without posting when boot or clock changes
-      Given an active reminder schedule is saved
-      When boot package and clock change broadcasts are received
-      Then each broadcast restores the alarm without a notification
+    Scenario: replace should wait until the configured time when the app opens early
+      Given a saved reminder before eight with due tasks
+      When the app resumes before eight
+      Then no daily alert is visible
+
+      When the app resumes at eight
+      Then a reminder notification is posted immediately
+
+    Scenario: replace should avoid repeat alerts when the app resumes after a dismissal
+      Given a saved reminder before eight with due tasks
+      When the app resumes after eight
+      Then a reminder notification is posted immediately
+
+      When the alert is dismissed and the app resumes after eight
+      Then no daily alert is visible
+
+      When a delayed check arrives for the same day
+      Then no daily alert is visible
+
+    Scenario: receive should alert again when a restart follows a dismissed reminder
+      Given a saved reminder before eight with due tasks
+      When the app resumes after eight
+      Then a reminder notification is posted immediately
+
+      When the alert is dismissed and Android restores the schedule after eight
+      Then a reminder notification is posted immediately
+
+      When the alert is dismissed and recovery callbacks overlap
+      Then no daily alert is visible
+
+    Scenario: replace should catch up from cache when the alarm is missing on resume
+      Given a saved reminder before eight with due tasks
+      When the app resumes after eight
+      Then a reminder notification is posted immediately
+
+      When the alert and alarm are removed before the app resumes after eight
+      Then a reminder notification is posted immediately
+      And a daily check is scheduled for tomorrow at eight
+
+    Scenario: receive should skip an empty summary when the phone restarts late
+      Given a saved reminder before eight without due tasks
+      When Android restores the reminder after eight
+      Then no daily alert is visible
+      And a daily check is scheduled for tomorrow at eight
+
+  Rule: Notification channel settings
 
     Scenario: createChannel should provide system sound settings when channel is created
       Given the device supports notification channels
       When the reminder channel and its sound settings are opened
       Then the named channel has sound and system settings are displayed
-
-    @arm_alarm
-    Scenario: armAlarm should retain schedule when closed app delivery is requested
-      Given closed app alarm arming is explicitly requested
-      When a reminder alarm is armed fifteen seconds ahead
-      Then the armed schedule is retained for manual closed app observation

@@ -2,6 +2,12 @@
 
 A Flutter task manager that syncs with Google Tasks.
 
+Android uses a periodic WorkManager job to sync approximately every 24 hours when connected. Daily reminders use a separate inexact repeating alarm at the selected local time. Android may delay delivery. Task updates refresh the saved reminder data without replacing the alarm.
+
+Closing the app or removing it from Recents leaves both schedules in place. After reboot and unlock, Android restores the work and the app restores its reminder from cached tasks. Before the reminder time, the first check is scheduled for today. At or after that time, recovery checks immediately and schedules tomorrow. Recovery can alert again after a dismissal. Ordinary opens, resumes and late alarm deliveries avoid repeating an alert already posted that day.
+
+Android suspends both schedules after **Force stop** until the app is reopened. Clearing storage removes the account, settings and tasks. Launch the app to restore periodic sync and set up an account and task list again to restore reminders.
+
 Run commands in PowerShell from the repository root unless stated otherwise.
 
 ## Prerequisites
@@ -62,7 +68,7 @@ flutter test --dart-define=GOOGLE_WEB_CLIENT_ID=test123
 
 ### Cucumber feature tests
 
-Eighteen maintained features cover screens, widgets, models, services, and task grouping. Nine screen and widget features cover login, reminder settings, task editing, task home, widget appearance, color picking, task deletion confirmation, checked menu items, and widget task navigation. Nine unit features preserve 95 cases for task metadata, Android and Flutter Google account providers, authentication, authorized HTTP requests, reminders, sync, task storage and recurrence, and task grouping. The login feature also includes the fresh-install smoke scenario. All Flutter and Patrol feature files live directly in `features/`; each feature's steps and typed scenario context live directly in `features/steps/<feature_basename>/`. Shared runner support lives in `features/steps/scenario_runner.dart`.
+Twenty maintained features cover screens, widgets, models, services, and task grouping. Nine screen and widget features cover login, reminder settings, task editing, task home, widget appearance, color picking, task deletion confirmation, checked menu items, and widget task navigation. Eleven unit features cover 98 cases for task metadata, Android and Flutter Google account providers, authentication, authorized HTTP requests, reminders, background sync scheduling and execution, shared sync logic, task storage and recurrence, and task grouping. The login feature also includes the fresh-install smoke scenario. All Flutter and Patrol feature files live directly in `features/`; each feature's steps and typed scenario context live directly in `features/steps/<feature_basename>/`. Shared runner support lives in `features/steps/scenario_runner.dart`.
 
 Edit the feature and its category steps, then generate and run the ordinary suite. This PowerShell command runs tests only if generation succeeds:
 
@@ -142,7 +148,7 @@ Failures return a nonzero exit code. After testing, rebuild/install the normal a
 
 ## Native Android Cucumber tests
 
-Four features cover 28 native scenarios. Launcher widget visuals are consolidated into four `home_screen_widget` scenarios: pinning with four dated tasks, an empty state, updated appearance, and all date categories. Focused provider assertions and task-editor navigation remain separate. Feature assets live directly in `android/app/src/androidTest/assets/features/`. Kotlin steps and scenario contexts live in `android/app/src/androidTest/kotlin/chimin/remindme/steps/<feature_basename>/`; shared runner configuration and SDK hooks live in `support/`. Each steps instance owns a fresh context per scenario. Dart feature generation and Patrol's `app_journey` remain separate.
+Five features cover 40 native scenarios. Launcher widget visuals are consolidated into four `home_screen_widget` scenarios: pinning with four dated tasks, an empty state, updated appearance, and all date categories. Focused provider assertions and task-editor navigation remain separate. Feature assets live directly in `android/app/src/androidTest/assets/features/`. Kotlin steps and scenario contexts live in `android/app/src/androidTest/kotlin/chimin/remindme/steps/<feature_basename>/`; shared runner configuration and SDK hooks live in `support/`. Each steps instance owns a fresh context per scenario. Dart feature generation and Patrol's `app_journey` remain separate.
 
 Use an unlocked English API 31+ emulator with a launcher supporting widget pinning (API 33+ for the denied-permission case). Cucumber Android requires API 26+. Build the dedicated screenshot fixture for the home-widget and main-activity scenarios, which must never run against a signed-in account:
 
@@ -154,14 +160,14 @@ adb -s emulator-5554 shell am instrument -w -e optionsAnnotationPackage chimin.r
 adb -s emulator-5554 shell "am instrument -w -e optionsAnnotationPackage chimin.remindme.support -e tags 'not @permission_denied and not @arm_alarm and not @legacy_widget and not @home_screen_widget' chimin.remindme.test/io.cucumber.android.runner.CucumberAndroidJUnitRunner"
 ```
 
-Use your emulator serial. The dry run must discover all 28 scenarios without undefined steps. Run launcher-widget captures and legacy navigation in separate instrumentation processes to isolate launcher fixtures and collection backends on the test emulator.
+Use your emulator serial. The dry run must discover all 40 scenarios without undefined steps. Run launcher-widget captures and legacy navigation in separate instrumentation processes to isolate launcher fixtures and collection backends on the test emulator.
 
 ```powershell
 adb -s emulator-5554 shell am instrument -w -e optionsAnnotationPackage chimin.remindme.support -e tags '@home_screen_widget' chimin.remindme.test/io.cucumber.android.runner.CucumberAndroidJUnitRunner
 adb -s emulator-5554 shell am instrument -w -e optionsAnnotationPackage chimin.remindme.support -e tags '@legacy_widget' chimin.remindme.test/io.cucumber.android.runner.CucumberAndroidJUnitRunner
 ```
 
-Select one feature with `-e tags @daily_reminders`, `@task_widget_provider`, `@main_activity_screenshot`, or `@home_screen_widget`. For the main-activity feature, exclude `@legacy_widget` in the first invocation and run that tag separately. API-specific scenarios report prerequisite skips on older devices.
+Use `-e tags @daily_reminders` for both reminder features, or select `@daily_reminder_scheduler` or `@daily_reminder_task` individually. The other feature tags are `@task_widget_provider`, `@main_activity_screenshot`, and `@home_screen_widget`. For the main-activity feature, exclude `@legacy_widget` in the first invocation and run that tag separately. API-specific scenarios report prerequisite skips on older devices.
 
 Run the permission-denied scenario alone after revoking permission; revoking it during instrumentation kills the process:
 
@@ -170,7 +176,9 @@ adb -s emulator-5554 shell pm revoke chimin.remindme android.permission.POST_NOT
 adb -s emulator-5554 shell am instrument -w -e optionsAnnotationPackage chimin.remindme.support -e tags '@permission_denied' chimin.remindme.test/io.cucumber.android.runner.CucumberAndroidJUnitRunner
 ```
 
-Alarm arming remains opt-in: select `-e tags '@arm_alarm' -e armDailyReminder true`. It retains a reminder alarm fifteen seconds ahead for manual closed-app observation and deliberately makes no delivery assertion. This argument also preserves the existing reminder cleanup opt-out. Without it the scenario is skipped.
+Alarm arming remains opt-in: select `-e tags '@arm_alarm' -e armDailyReminder true`. It verifies that a repeating alarm is scheduled for an upcoming minute and leaves delivery for manual observation with the app closed. This argument also preserves the existing reminder cleanup opt-out. Without it the scenario is skipped.
+
+For lifecycle checks, install the regular debug app on a disposable emulator with a test account, selected list, overdue task and notification permission. Verify one `chimin.remindme.DAILY_REMINDER` entry in the pending alarms section of `adb shell dumpsys alarm` and one registered WorkManager job for the package in `adb shell dumpsys jobscheduler`. Repeat after removing the app from Recents, killing its background process, rebooting and unlocking without opening the app, and force-stopping then reopening. Disconnect the network to check the worker waits for connectivity. Test clearing storage only on a disposable installation and verify the reminder returns after account setup.
 
 Native captures use component subdirectories in app-specific external storage. Pull all captures, including launcher images, into `android/screenshots/<component>/` with:
 
