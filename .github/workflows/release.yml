@@ -1,31 +1,21 @@
-name: Build
+name: Release
 
 on:
   push:
     tags:
-      - 'v[0-9]*.[0-9]*.[0-9]*'
+      - 'v[0-9]+.[0-9]+.[0-9]+'
   workflow_dispatch:
     inputs:
-      app_version:
-        description: 'App version (e.g., 1.0.0+1 or just 1.0.0)'
+      version:
+        description: 'Release version (e.g. 1.2.3)'
         required: true
         type: string
-      build_apk:
-        description: 'Build APK'
-        required: false
-        type: boolean
-        default: true
-      build_aab:
-        description: 'Build AAB bundle'
-        required: false
-        type: boolean
-        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: build-${{ github.ref }}
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -40,62 +30,73 @@ jobs:
       KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - name: Reject published release tag
+        if: github.event_name == 'push'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            let release;
+            try {
+              ({ data: release } = await github.rest.repos.getReleaseByTag({
+                ...context.repo,
+                tag: context.ref.replace('refs/tags/', ''),
+              }));
+            } catch (error) {
+              if (error.status !== 404) throw error;
+            }
+            if (release && !release.draft) {
+              throw new Error(`Release ${release.tag_name} is already published. Use a new version tag.`);
+            }
+
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Resolve app version
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.9'
+          channel: stable
+          cache: true
+
+      - name: Set version from tag or input
         id: version
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
           TAG_NAME: ${{ github.ref_name }}
-          APP_VERSION: ${{ inputs.app_version }}
+          INPUT_VERSION: ${{ github.event.inputs.version }}
         run: |
-          if [[ "$EVENT_NAME" == push ]]; then
-            # GitHub tag filters are globs; enforce the exact format here.
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            version_name="$INPUT_VERSION"
+          else
             if [[ ! "$TAG_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
               echo 'Release tags must have the format v1.2.3.' >&2
               exit 1
             fi
             version_name="${TAG_NAME#v}"
-            IFS=. read -r major minor patch <<< "$version_name"
-            # Bound components before arithmetic to avoid integer overflow.
-            if (( ${#major} > 4 || ${#minor} > 3 || ${#patch} > 3 )); then
-              echo 'Tag version components exceed the supported range.' >&2
-              exit 1
-            fi
-            version_code=$((major * 1000000 + minor * 1000 + patch))
-            if (( version_code < 1 || version_code > 2100000000 )); then
-              echo 'Tag version must produce a Play version code from 1 to 2100000000.' >&2
-              exit 1
-            fi
-            app_version="${version_name}+${version_code}"
-          else
-            app_version="$APP_VERSION"
-            if [[ ! "$app_version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(\+[1-9][0-9]*)?$ ]]; then
-              echo 'App version must have the format 1.2.3 or 1.2.3+4.' >&2
-              exit 1
-            fi
           fi
-          printf 'app_version=%s\n' "$app_version" >> "$GITHUB_OUTPUT"
-          sed -i "s/^version: .*/version: $app_version/" pubspec.yaml
-
-      - name: Set up Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: 'temurin'
-          java-version: '17'
-
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          flutter-version: '3.47.9'
-          channel: 'stable'
-
-      - name: Install dependencies
-        run: flutter pub get
+          if [[ ! "$version_name" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo 'Version must have the format 1.2.3.' >&2
+            exit 1
+          fi
+          IFS=. read -r major minor patch <<< "$version_name"
+          # Bound components before arithmetic to avoid integer overflow.
+          if (( ${#major} > 4 || ${#minor} > 3 || ${#patch} > 3 )); then
+            echo 'Version components exceed the supported range.' >&2
+            exit 1
+          fi
+          version_code=$((major * 1000000 + minor * 1000 + patch))
+          if (( version_code < 1 || version_code > 2100000000 )); then
+            echo 'Version must produce a Play version code from 1 to 2100000000.' >&2
+            exit 1
+          fi
+          printf 'name=%s\n' "$version_name" >> "$GITHUB_OUTPUT"
+          printf 'code=%s\n' "$version_code" >> "$GITHUB_OUTPUT"
 
       - name: Restore build configuration and signing key
         shell: bash
@@ -112,32 +113,41 @@ jobs:
           jq -n --arg client_id "$GOOGLE_WEB_CLIENT_ID" '{GOOGLE_WEB_CLIENT_ID: $client_id}' > secrets/build.json
           printf '%s' "$BUILD_KEYSTORE_BASE64" | base64 --decode > secrets/build.keystore
 
+      - run: flutter pub get
+
       - name: Build APK
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_apk }}
-        run: flutter build apk --release --dart-define-from-file=secrets/build.json
+        id: apk
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          TIMESTAMP=$(date -u +%Y%m%d%H%M%S)
+          flutter build apk --release \
+            --dart-define-from-file=secrets/build.json \
+            --build-name="${{ steps.version.outputs.name }}" \
+            --build-number="${{ steps.version.outputs.code }}"
+          apk_path="build/app/outputs/flutter-apk/remindme-${{ steps.version.outputs.name }}-$TIMESTAMP.apk"
+          mv build/app/outputs/flutter-apk/app-release.apk "$apk_path"
+          printf 'apk_path=%s\n' "$apk_path" >> "$GITHUB_OUTPUT"
+
+      - name: Build App Bundle
+        if: github.event_name == 'push'
+        run: |
+          flutter build appbundle --release \
+            --dart-define-from-file=secrets/build.json \
+            --build-name="${{ steps.version.outputs.name }}" \
+            --build-number="${{ steps.version.outputs.code }}"
 
       - name: Upload APK artifact
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_apk }}
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
-          name: remindme-apk-${{ steps.version.outputs.app_version }}
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: remindme-apk
+          path: ${{ steps.apk.outputs.apk_path }}
+          retention-days: 90
           if-no-files-found: error
 
-      - name: Build AAB
-        if: ${{ github.event_name == 'push' || inputs.build_aab }}
-        run: flutter build appbundle --release --dart-define-from-file=secrets/build.json
-
-      - name: Upload AAB artifact
-        if: ${{ github.event_name == 'push' || inputs.build_aab }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: remindme-aab-${{ steps.version.outputs.app_version }}
-          path: build/app/outputs/bundle/release/app-release.aab
-          if-no-files-found: error
-
-      - name: Generate release notes
-        if: ${{ github.event_name == 'push' }}
+      - name: Generate changelog
+        if: github.event_name == 'push'
         shell: bash
         env:
           TAG_NAME: ${{ github.ref_name }}
@@ -164,7 +174,7 @@ jobs:
           printf 'Release notes from %s:\n%s\n' "$range" "$notes"
 
       - name: Polish release notes with OpenRouter
-        if: ${{ github.event_name == 'push' }}
+        if: github.event_name == 'push'
         shell: python
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
@@ -255,23 +265,23 @@ jobs:
               summary.write(f"## Release notes for {os.environ['TAG_NAME']}\n\n")
               summary.write(f'{notice}\n\n{notes}\n')
 
-      - name: Create draft GitHub release
-        if: ${{ github.event_name == 'push' }}
-        shell: bash
+      - name: Create or update draft GitHub Release
+        id: release
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          body_path: ${{ runner.temp }}/release-notes.txt
+          append_body: false
+          fail_on_unmatched_files: true
+          files: build/app/outputs/bundle/release/app-release.aab
+
+      - name: Link approval draft
+        if: github.event_name == 'push'
         env:
-          GH_TOKEN: ${{ github.token }}
-          TAG_NAME: ${{ github.ref_name }}
+          RELEASE_URL: ${{ steps.release.outputs.url }}
         run: |
-          if gh release view "$TAG_NAME" > /dev/null 2>&1; then
-            echo "A release already exists for $TAG_NAME; leaving it unchanged." >&2
-            exit 1
-          fi
-          release_url=$(gh release create "$TAG_NAME" \
-            build/app/outputs/bundle/release/app-release.aab \
-            --draft --verify-tag --title "$TAG_NAME" \
-            --notes-file "$RUNNER_TEMP/release-notes.txt")
-          printf '%s\n' "$release_url"
-          printf '\n[Open draft release](%s)\n' "$release_url" >> "$GITHUB_STEP_SUMMARY"
+          printf '\n[Review notes and publish the draft to approve production upload](%s)\n' "$RELEASE_URL" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Clean up signing files
         if: ${{ always() }}

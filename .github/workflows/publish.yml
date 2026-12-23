@@ -1,4 +1,4 @@
-name: Publish to Google Play
+name: Publish
 
 on:
   release:
@@ -8,55 +8,133 @@ permissions:
   contents: read
 
 concurrency:
-  group: google-play-publish
+  group: google-play-production
   cancel-in-progress: false
 
 jobs:
   publish:
+    if: ${{ !github.event.release.prerelease && startsWith(github.event.release.tag_name, 'v') }}
     runs-on: ubuntu-latest
+    outputs:
+      version_code: ${{ steps.release.outputs.version_code }}
     steps:
-      - name: Prepare release notes
-        shell: python
-        env:
-          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
-        run: |
-          import json
-          import os
-          from pathlib import Path
+      - name: Prepare approved release
+        id: release
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('node:fs/promises');
+            const { data: release } = await github.rest.repos.getRelease({
+              ...context.repo,
+              release_id: context.payload.release.id,
+            });
+            if (release.draft || release.prerelease || release.tag_name !== context.payload.release.tag_name) {
+              throw new Error('The approved release must remain published, stable, and use the original tag.');
+            }
+            if (!/^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/.test(release.tag_name)) {
+              throw new Error('Production requires a stable v<major>.<minor>.<patch> tag');
+            }
+            const notes = release.body ?? '';
+            if (!notes.trim() || [...notes].length > 500) {
+              const recovery = [
+                'Release notes must contain 1-500 characters.',
+                '',
+                `1. Open the published release: ${release.html_url}`,
+                '2. Click Edit, enter non-empty release notes within 500 characters, and save.',
+                '3. Open Actions > Publish > this failed run.',
+                '4. Click Re-run jobs > Re-run failed jobs.',
+                '',
+                'The retry reads the corrected notes and reuses the attached AAB. No rebuilding, re-tagging, or republishing is needed.',
+              ].join('\n');
+              await core.summary.addRaw(`## Recover the production upload\n\n${recovery}\n`).write();
+              throw new Error(recovery);
+            }
+            const { data: assets } = await github.rest.repos.listReleaseAssets({
+              ...context.repo,
+              release_id: release.id,
+              per_page: 100,
+            });
+            const matches = assets.filter(asset => asset.name === 'app-release.aab');
+            if (matches.length !== 1 || matches[0].size === 0) {
+              throw new Error('Missing or invalid release asset: app-release.aab');
+            }
+            const { data } = await github.rest.repos.getReleaseAsset({
+              ...context.repo,
+              asset_id: matches[0].id,
+              headers: { accept: 'application/octet-stream' },
+            });
+            await fs.writeFile('app-release.aab', Buffer.from(data));
+            await fs.mkdir('whatsnew', { recursive: true });
+            await fs.writeFile('whatsnew/whatsnew-en-US', notes, 'utf8');
+            const version = release.tag_name.slice(1);
+            const [majorStr, minorStr, patchStr] = version.split('.');
+            if (majorStr.length > 4 || minorStr.length > 3 || patchStr.length > 3) {
+              throw new Error('Tag version components exceed the supported range.');
+            }
+            const [major, minor, patch] = [majorStr, minorStr, patchStr].map(Number);
+            const versionCode = major * 1000000 + minor * 1000 + patch;
+            if (versionCode < 1 || versionCode > 2100000000) {
+              throw new Error('Tag version must produce a Play version code from 1 to 2100000000.');
+            }
+            core.setOutput('version', version);
+            core.setOutput('version_code', versionCode);
 
-          if not os.environ['GOOGLE_PLAY_SERVICE_ACCOUNT_JSON'].strip():
-              raise SystemExit('Required secret GOOGLE_PLAY_SERVICE_ACCOUNT_JSON is missing.')
-          event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text(encoding='utf-8'))
-          notes = event['release']['body'] or ''
-          if not notes.strip():
-              raise SystemExit('Release notes must not be blank.')
-          if len(notes) > 500:
-              raise SystemExit('Release notes exceed Google Play\u2019s 500 Unicode character limit. Shorten the release body and retry.')
-          directory = Path(os.environ['RUNNER_TEMP']) / 'play-release-notes'
-          directory.mkdir(parents=True, exist_ok=True)
-          (directory / 'whatsnew-en-US').write_bytes(notes.encode('utf-8'))
-
-      - name: Download release AAB
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG_NAME: ${{ github.event.release.tag_name }}
-        run: |
-          gh release download "$TAG_NAME" \
-            --pattern app-release.aab --dir "$RUNNER_TEMP/release-assets"
-          if [[ ! -s "$RUNNER_TEMP/release-assets/app-release.aab" ]]; then
-            echo 'The release must contain a nonempty app-release.aab asset.' >&2
-            exit 1
-          fi
-
-      - name: Publish to Google Play
+      - name: Upload to Google Play (production track)
         uses: r0adkll/upload-google-play@v1
         with:
           serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: chimin.remindme
-          releaseFiles: ${{ runner.temp }}/release-assets/app-release.aab
-          releaseName: ${{ github.event.release.tag_name }}
-          tracks: alpha
-          whatsNewDirectory: ${{ runner.temp }}/play-release-notes
+          releaseFiles: app-release.aab
+          track: production
           status: completed
+          releaseName: ${{ steps.release.outputs.version }}
+          whatsNewDirectory: whatsnew
+
+  listing:
+    name: Publish store listing
+    needs: publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: store/google
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+
+      - name: Install fastlane
+        run: gem install fastlane --version 2.242.0 --no-document
+
+      - name: Stage en-US artwork
+        run: |
+          images="$RUNNER_TEMP/play-metadata/en-US/images"
+          mkdir -p "$images"
+          cp store/google/app-icon.png "$images/icon.png"
+          cp store/google/feature-graphic.png "$images/featureGraphic.png"
+          cp -R store/google/screenshots "$images/phoneScreenshots"
+
+      - name: Stage en-US listing text
+        shell: ruby {0}
+        run: |
+          require 'yaml'
+          listing = YAML.safe_load_file('store/google/listing.yml')
+          abort 'listing.yml must contain a mapping of listing fields' unless listing.is_a?(Hash)
+          directory = File.join(ENV.fetch('RUNNER_TEMP'), 'play-metadata', 'en-US')
+          { 'title' => 30, 'short_description' => 80, 'full_description' => 4000 }.each do |key, limit|
+            value = listing[key]
+            unless value.is_a?(String) && value.match?(/[^[:space:]]/) && value.length <= limit
+              abort "listing.yml: #{key} must be a nonblank string of at most #{limit} characters"
+            end
+            File.binwrite(File.join(directory, "#{key}.txt"), value)
+          end
+
+      - name: Sync store listing to Google Play
+        env:
+          SUPPLY_JSON_KEY_DATA: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          SUPPLY_VERSION_CODE: ${{ needs.publish.outputs.version_code }}
+        run: |
+          fastlane supply --package_name chimin.remindme --track production \
+            --metadata_path "$RUNNER_TEMP/play-metadata" --sync_image_upload \
+            --skip_upload_apk --skip_upload_aab --skip_upload_changelogs

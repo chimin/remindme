@@ -209,20 +209,20 @@ Failed native launcher-widget and main-activity scenarios save a diagnostic capt
 Regenerate Android/iOS icons and Play Store images:
 
 ```powershell
-.\android\gradlew.bat -p android updateBranding
+dart run tool/update_branding.dart
 ```
 
-The default sources are the existing 1024px iOS icon and `assets/branding/play-store-feature-graphic.png`. To preview without replacing production assets:
+The default sources are the existing 1024px iOS icon and `store/google/feature-graphic.png`. To preview without replacing production assets:
 
 ```powershell
-.\android\gradlew.bat -p android updateBranding '-PbrandingOutputDir=../build/branding-preview'
+dart run tool/update_branding.dart --output-dir build/branding-preview
 ```
 
-Use `-PbrandingIconSource=...` and `-PbrandingFeatureSource=...` for different artwork. Paths are relative to `android/`, or use absolute paths.
+Use `--icon-source <path>` and `--feature-source <path>` for different artwork.
 
 ## GitHub Actions (CI/CD)
 
-The Build workflow in `.github/workflows/build.yml` creates manual APK/AAB artifacts and publishes tagged versions to Google Play internal testing.
+[Release](.github/workflows/release.yml) builds manual APK artifacts and creates draft GitHub releases with signed AABs for tagged versions. [Publish](.github/workflows/publish.yml) uploads approved releases to the Google Play production track and syncs the store listing from `store/google/`.
 
 ### Configure secrets
 
@@ -236,7 +236,7 @@ Add these under **Settings → Secrets and variables → Actions**:
 | `KEY_ALIAS` | Signing key alias. |
 | `KEY_PASSWORD` | Signing key password. |
 | `OPENROUTER_API_KEY` | OpenRouter API key for automatic release-note editing with `openrouter/free`. If missing or processing fails, the draft keeps raw commit notes and the job summary warns that they were not processed by an LLM. |
-| `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | Service-account JSON key with permission to release `chimin.remindme` to testing tracks. Enable the Google Play Android Developer API for its project. Required for tag releases. |
+| `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | Service-account JSON key for `chimin.remindme` with **Release to production, exclude devices, and use Play App Signing** and **Manage store presence** permissions in Play Console. Enable the Google Play Android Developer API for its project. |
 
 Encode the keystore in PowerShell:
 
@@ -244,22 +244,30 @@ Encode the keystore in PowerShell:
 [Convert]::ToBase64String([IO.File]::ReadAllBytes('C:\path\to\release.keystore'))
 ```
 
-### Build APK/AAB artifacts
-
-1. Open **Actions → Build → Run workflow**.
-2. Enter `app_version`, such as `1.0.0+1`.
-3. Select APK (default on) and/or AAB (default off).
-4. Download `remindme-apk-<version>` or `remindme-aab-<version>` from the completed run's artifacts. Manual runs do not publish to Play.
-
-### Publish a tag release
+### Publish a version
 
 Complete Play Console setup, upload the first release manually, and use the registered upload key. See the [upload action prerequisites](https://github.com/r0adkll/upload-google-play#readme).
 
-Push an increasing `vMAJOR.MINOR.PATCH` tag:
+1. **Tag the version.** Push an increasing `v<major>.<minor>.<patch>` tag:
 
-```powershell
-git tag v1.2.3
-git push origin v1.2.3
-```
+   ```powershell
+   git tag v1.2.3
+   git push origin v1.2.3
+   ```
 
-The workflow builds a signed AAB, submits it to Google Play internal testing, and saves it as a workflow artifact. Release notes come from commits and are edited with OpenRouter's free model router into professional, concise Markdown bullets covering user-facing features, fixes, and improvements. Technical changes are omitted and processed notes are limited to 500 Unicode characters for Google Play. After up to three attempts, failed processing falls back to the original commit notes with a warning in the job summary. Review the draft before publishing; raw fallback notes may need manual shortening to satisfy the existing Google Play limit. Check the workflow result and Play Console for release status.
+2. **Review the draft.** **Release** builds a signed AAB using Java 17 and Flutter 3.47.9 with build name `1.2.3` and build number `major × 1000000 + minor × 1000 + patch`. Commit notes since the previous semver tag are polished with OpenRouter (`openrouter/free`) into concise Markdown bullets within 500 Unicode characters (falling back to raw commit notes with a warning in the job summary after up to three attempts). Open the draft from the job summary. Rebuilding a draft overwrites manual edits with freshly generated notes; an already-published tag fails fast and requires a new version.
+3. **Approve production.** Edit the draft body to the exact `en-US` Play notes (nonblank, at most 500 characters) and click **Publish release** to approve the upload. Leave the draft unpublished to hold it, or delete it to discard it.
+4. **Check the upload.** **Publish** reads the live release body and uploads the attached `app-release.aab` directly to the `production` track with status `completed`. After the upload succeeds, **Publish store listing** syncs the tagged English listing text and artwork from `store/google/` and skips matching images.
+
+| Task | Action |
+| --- | --- |
+| Fix rejected notes | Edit and save the published release body. Open **Actions → Publish → failed run → Re-run failed jobs**. The retry reads the corrected notes and reuses the attached AAB. |
+| Retry a failed listing sync | Open the failed **Publish** run and choose **Re-run failed jobs** to retry the listing job independently. |
+| Change notes after a successful upload | Avoid rerunning the completed upload to edit notes. |
+| Build a CI APK only | Choose **Actions → Release → Run workflow**, enter `version` (e.g. `1.2.3`), and download `remindme-apk` from the run's artifacts. |
+
+### Google Play listing
+
+Edit [listing.yml](store/google/listing.yml) before tagging a release. The `en-US` listing requires a `title` of up to 30 characters, a `short_description` of up to 80, and a `full_description` of up to 4,000. Use the YAML literal block (`|-`) to preserve paragraphs in the full description.
+
+The [store artwork directory](store/google/) contains `app-icon.png` (512×512) and `feature-graphic.png` (1024×500). Put the complete set of phone screenshots in [store/google/screenshots/](store/google/screenshots/) before tagging the release. Use numbered PNG or JPEG filenames such as `01-tasks.png` and `02-widget.png` to set the display order. An empty screenshot folder preserves the current Play screenshots.
