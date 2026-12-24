@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../models/task_item.dart';
 import '../models/task_metadata.dart';
+import '../services/analytics_service.dart';
 import '../services/tasks_repository.dart';
 import '../services/widget_color_service.dart';
 import '../services/widget_service.dart';
@@ -50,6 +51,7 @@ class _TaskHomeScreenState extends State<TaskHomeScreen> {
   @override
   void initState() {
     super.initState();
+    AnalyticsService.instance.logScreenView('task_home_screen');
     final repo = _repository = _getRepo();
     _taskLists = repo.cachedTaskLists;
     repo.addListener(_repositoryChanged);
@@ -149,13 +151,20 @@ class _TaskHomeScreenState extends State<TaskHomeScreen> {
         child: collapsible
             ? InkWell(
                 borderRadius: BorderRadius.circular(12),
-                onTap: () => setState(() {
-                  if (collapsed) {
-                    _collapsedGroups.remove(group.category);
-                  } else {
-                    _collapsedGroups.add(group.category);
-                  }
-                }),
+                onTap: () {
+                  final nextCollapsed = !collapsed;
+                  setState(() {
+                    if (collapsed) {
+                      _collapsedGroups.remove(group.category);
+                    } else {
+                      _collapsedGroups.add(group.category);
+                    }
+                  });
+                  AnalyticsService.instance.logTaskGroupToggle(
+                    category: group.category,
+                    collapsed: nextCollapsed,
+                  );
+                },
                 child: content,
               )
             : content,
@@ -255,6 +264,7 @@ class _TaskHomeScreenState extends State<TaskHomeScreen> {
                 onDismissed: (_) async {
                   if (task.id == null || selectedId == null) return;
                   await _getRepo().deleteTask(selectedId, task.id!);
+                  AnalyticsService.instance.logTaskDelete(source: 'swipe');
                   await _refreshTasks();
                 },
                 background: Container(
@@ -268,6 +278,7 @@ class _TaskHomeScreenState extends State<TaskHomeScreen> {
                     if (selectedId == null || task.id == null) return;
                     await Navigator.of(context).push(
                       MaterialPageRoute(
+                        settings: const RouteSettings(name: 'task_edit_screen'),
                         builder: (_) =>
                             TaskEditScreen(taskListId: selectedId, task: task),
                       ),
@@ -281,11 +292,17 @@ class _TaskHomeScreenState extends State<TaskHomeScreen> {
                       value: completed,
                       onChanged: (v) async {
                         if (task.id == null || selectedId == null) return;
+                        final nextCompleted = v ?? false;
                         try {
                           await _getRepo().completeTask(
                             selectedId,
                             task.id!,
-                            v ?? false,
+                            nextCompleted,
+                          );
+                          AnalyticsService.instance.logTaskCompletionChanged(
+                            completed: nextCompleted,
+                            source: 'list_checkbox',
+                            isRepeating: metadata.frequency != null,
                           );
                         } catch (e, st) {
                           logError(
@@ -432,6 +449,7 @@ class _TaskHomeScreenState extends State<TaskHomeScreen> {
   /// Switches to the task list chosen from the title popup.
   Future<void> _handleTaskListSelected(String taskListId) async {
     await _getRepo().selectTasklist(taskListId);
+    AnalyticsService.instance.logTaskListSwitch();
     await _refreshTasks();
     await _refreshRemoteTasks();
   }
@@ -441,10 +459,12 @@ class _TaskHomeScreenState extends State<TaskHomeScreen> {
     if (!mounted) return;
     await showDialog<void>(
       context: context,
+      routeSettings: const RouteSettings(name: 'widget_color_config_dialog'),
       builder: (context) => WidgetColorConfigDialog(
         initial: initial,
         onSaved: (config) async {
           await WidgetColorService.saveConfig(config);
+          AnalyticsService.instance.logWidgetAppearanceSave(config);
           await WidgetService.refreshWidget();
         },
       ),
@@ -461,9 +481,13 @@ class _TaskHomeScreenState extends State<TaskHomeScreen> {
         if (!mounted) return;
         final saved = await showDialog<ReminderSettings>(
           context: context,
+          routeSettings: const RouteSettings(name: 'reminder_settings_dialog'),
           builder: (_) => ReminderSettingsDialog(settings: settings),
         );
-        if (saved != null) await _getRepo().saveReminderSettings(saved);
+        if (saved != null) {
+          await _getRepo().saveReminderSettings(saved);
+          AnalyticsService.instance.logReminderSettingsSave(saved);
+        }
         break;
       case _AppBarAction.signOut:
         await _signOut();
@@ -545,6 +569,7 @@ class _TaskHomeScreenState extends State<TaskHomeScreen> {
           progress.value = '$deleted of $total deleted';
         },
       );
+      AnalyticsService.instance.logCompletedTasksClear(count: count);
       await _refreshTasks();
     } catch (e, st) {
       logError('Failed to delete completed tasks', e, st);
@@ -583,6 +608,7 @@ class _TaskHomeScreenState extends State<TaskHomeScreen> {
         false;
 
     if (!confirmed) return;
+    AnalyticsService.instance.logSignOut(source: 'home');
     await repo.signOut();
   }
 
@@ -665,8 +691,12 @@ class _TaskHomeScreenState extends State<TaskHomeScreen> {
                         : () async {
                             try {
                               if (repo.requiresReconnect) {
+                                AnalyticsService.instance.logSignInReconnect();
                                 await repo.requestAuthorization();
                               } else if (repo.selectedTasklistId != null) {
+                                AnalyticsService.instance.logManualRefresh(
+                                  source: 'retry_banner',
+                                );
                                 await repo.refreshTasks(
                                   repo.selectedTasklistId!,
                                 );
@@ -692,6 +722,9 @@ class _TaskHomeScreenState extends State<TaskHomeScreen> {
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
               onRefresh: () async {
+                AnalyticsService.instance.logManualRefresh(
+                  source: 'pull_to_refresh',
+                );
                 await Future.wait([_refreshLists(), _refreshRemoteTasks()]);
               },
               child: hasVisibleTasks
@@ -729,6 +762,7 @@ class _TaskHomeScreenState extends State<TaskHomeScreen> {
             : () async {
                 await Navigator.of(context).push(
                   MaterialPageRoute(
+                    settings: const RouteSettings(name: 'task_edit_screen'),
                     builder: (_) => TaskEditScreen(taskListId: selectedId),
                   ),
                 );

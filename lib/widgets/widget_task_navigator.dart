@@ -6,6 +6,7 @@ import 'package:home_widget/home_widget.dart';
 import 'package:provider/provider.dart';
 
 import '../screens/task_edit_screen.dart';
+import '../services/analytics_service.dart';
 import '../services/tasks_repository.dart';
 import '../utils/log.dart';
 
@@ -133,7 +134,12 @@ class _WidgetTaskNavigatorState extends State<WidgetTaskNavigator> {
     _activeUri = null;
     try {
       if (uri == _addTaskUri && selectedListId != null) {
+        AnalyticsService.instance.logWidgetLaunch(action: 'add_task');
         _pushEditor(navigator, uri, selectedListId);
+        return;
+      }
+      if (uri.scheme == 'remindme' && uri.host == 'home') {
+        AnalyticsService.instance.logWidgetLaunch(action: 'open_home');
         return;
       }
       final listId = uri.queryParameters['taskListId'];
@@ -147,6 +153,7 @@ class _WidgetTaskNavigatorState extends State<WidgetTaskNavigator> {
           taskId.isEmpty) {
         return;
       }
+      AnalyticsService.instance.logWidgetLaunch(action: 'edit_task');
       Task? findTask(List<Task> tasks) {
         for (final task in tasks) {
           if (task.id == taskId && task.deleted != true) return task;
@@ -186,7 +193,9 @@ class _WidgetTaskNavigatorState extends State<WidgetTaskNavigator> {
     Task? task,
   }) {
     final route = MaterialPageRoute<void>(
-      builder: (_) => TaskEditScreen(taskListId: listId, task: task),
+      settings: const RouteSettings(name: 'task_edit_screen'),
+      builder: (_) =>
+          TaskEditScreen(taskListId: listId, task: task, source: 'widget'),
     );
     _activeUri = uri;
     _activeRoute = route;

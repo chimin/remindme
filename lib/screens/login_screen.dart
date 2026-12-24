@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../services/analytics_service.dart';
 import '../services/tasks_repository.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -13,9 +14,18 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void initState() {
     super.initState();
+    AnalyticsService.instance.logScreenView('login_screen');
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(context.read<TasksRepository>().signIn());
+      if (mounted) unawaited(_signIn(context.read<TasksRepository>()));
     });
+  }
+
+  Future<void> _signIn(TasksRepository repo) async {
+    final wasSignedIn = repo.signedIn;
+    await repo.signIn();
+    if (!wasSignedIn && repo.signedIn) {
+      AnalyticsService.instance.logLogin();
+    }
   }
 
   Future<void> _signOut() async {
@@ -39,9 +49,10 @@ class _LoginScreenState extends State<LoginScreen> {
       ),
     );
     if (confirmed != true || !mounted) return;
+    AnalyticsService.instance.logSignOut(source: 'login');
     final repo = context.read<TasksRepository>();
     await repo.signOut();
-    await repo.signIn();
+    await _signIn(repo);
   }
 
   @override
@@ -128,7 +139,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                         onPressed: repo.signedIn || repo.signingIn
                             ? null
-                            : repo.signIn,
+                            : () => _signIn(repo),
                       ),
                       if (repo.selectedTasklistId != null)
                         TextButton(

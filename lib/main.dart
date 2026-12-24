@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import 'services/analytics_service.dart';
 import 'services/background_sync_scheduler.dart';
 import 'services/sync_service.dart';
 import 'services/reminder_service.dart';
@@ -28,6 +29,7 @@ Future<void> startApp({AuthRepository? authRepository}) async {
 
   // Let the loading UI paint before starting storage and platform work.
   WidgetsBinding.instance.addPostFrameCallback((_) {
+    unawaited(AnalyticsService.instance.initialize());
     unawaited(() async {
       await repo.init();
       if (repo.hasLinkedAccount) {
@@ -55,6 +57,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     ReminderService.channel.setMethodCallHandler((MethodCall call) async {
       if (call.method == 'openHome') {
+        AnalyticsService.instance.logReminderNotificationOpen();
         _navigatorKey.currentState?.popUntil((route) => route.isFirst);
       }
     });
@@ -82,6 +85,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   }
 
   final _navigatorKey = GlobalKey<NavigatorState>();
+  late final NavigatorObserver _analyticsObserver =
+      AnalyticsService.instance.createRouteObserver();
 
   @override
   Widget build(BuildContext context) {
@@ -89,6 +94,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       title: 'Remind Me',
       debugShowCheckedModeBanner: widget.showDebugBanner,
       navigatorKey: _navigatorKey,
+      navigatorObservers: [_analyticsObserver],
       theme: createAppTheme(),
       home: WidgetTaskNavigator(
         navigatorKey: _navigatorKey,

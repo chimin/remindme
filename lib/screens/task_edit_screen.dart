@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:googleapis/tasks/v1.dart';
 import 'package:provider/provider.dart';
 
+import '../services/analytics_service.dart';
 import '../services/tasks_repository.dart';
 import '../models/task_metadata.dart';
 import '../utils/log.dart';
@@ -12,8 +13,14 @@ import '../widgets/due_date_picker_dialog.dart';
 class TaskEditScreen extends StatefulWidget {
   final String taskListId;
   final Task? task;
+  final String source;
 
-  const TaskEditScreen({super.key, required this.taskListId, this.task});
+  const TaskEditScreen({
+    super.key,
+    required this.taskListId,
+    this.task,
+    this.source = 'app',
+  });
 
   @override
   State<TaskEditScreen> createState() => _TaskEditScreenState();
@@ -94,7 +101,8 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
               : _dueDate!.day,
         };
       }
-      final notes = _metadata.encode(userNotes: _notesController.text.trim());
+      final trimmedNotes = _notesController.text.trim();
+      final notes = _metadata.encode(userNotes: trimmedNotes);
       if (_isEditing) {
         await repo.updateTask(
           widget.taskListId,
@@ -104,12 +112,31 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
           completed: markCompleted,
           due: _dueDate,
         );
+        AnalyticsService.instance.logTaskUpdate(
+          hasNotes: trimmedNotes.isNotEmpty,
+          hasDueDate: _dueDate != null,
+          repeatFrequency: _repeat,
+          markedCompleted: markCompleted,
+        );
+        if (markCompleted) {
+          AnalyticsService.instance.logTaskCompletionChanged(
+            completed: true,
+            source: 'edit_screen',
+            isRepeating: _repeat != null,
+          );
+        }
       } else {
         await repo.createTask(
           widget.taskListId,
           title: _titleController.text.trim(),
           notes: notes,
           due: _dueDate,
+        );
+        AnalyticsService.instance.logTaskCreate(
+          hasNotes: trimmedNotes.isNotEmpty,
+          hasDueDate: _dueDate != null,
+          repeatFrequency: _repeat,
+          source: widget.source,
         );
       }
       if (mounted && ModalRoute.of(context)?.isCurrent == true) {
@@ -144,6 +171,11 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
         widget.taskListId,
         widget.task!.id!,
         false,
+      );
+      AnalyticsService.instance.logTaskCompletionChanged(
+        completed: false,
+        source: 'edit_screen',
+        isRepeating: _repeat != null,
       );
       if (mounted) setState(() => _isCompleted = false);
     } catch (error, stack) {
@@ -186,6 +218,7 @@ class _TaskEditScreenState extends State<TaskEditScreen> {
     try {
       final repo = context.read<TasksRepository>();
       await repo.deleteTask(widget.taskListId, widget.task!.id!);
+      AnalyticsService.instance.logTaskDelete(source: 'edit_screen');
       if (mounted && ModalRoute.of(context)?.isCurrent == true) {
         Navigator.of(context).pop();
       }

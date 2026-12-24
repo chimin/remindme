@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/widget_color_config.dart';
+import '../services/analytics_service.dart';
 import '../widgets/color_picker.dart';
 
 /// Edits widget colors with a live preview before saving.
@@ -39,6 +40,7 @@ class _WidgetColorConfigDialogState extends State<WidgetColorConfigDialog> {
       ),
     );
     if (confirmed == true && mounted) {
+      AnalyticsService.instance.logWidgetAppearanceReset();
       setState(() => _config = const WidgetColorConfig());
     }
   }

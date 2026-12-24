@@ -1,3 +1,7 @@
+plugins {
+    id("com.google.gms.google-services") apply false
+}
+
 // The fixture entry point is compiled only for the screenshot workflow.
 if (gradle.startParameter.taskNames.any { it.substringAfterLast(':') == "screenshotTests" }) {
     project(":app").extensions.extraProperties["target"] =

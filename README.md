@@ -48,6 +48,19 @@ For iOS, copy `ios/Flutter/Google.example.xcconfig` to `ios/Flutter/Google.xccon
 
 Do not commit credentials. Complete Google OAuth verification if required for production use of the Tasks scope.
 
+## Firebase Analytics (Android)
+
+1. In [Firebase Console](https://console.firebase.google.com/), add Android app `chimin.remindme` with Google Analytics enabled and download `google-services.json`.
+2. Place it at `android/app/google-services.json` (gitignored). Builds without this file skip the Google Services plugin and run with analytics disabled.
+3. Collection runs automatically in Android release builds only. To verify events in debug builds with Firebase DebugView:
+
+```powershell
+adb shell setprop debug.firebase.analytics.app chimin.remindme
+flutter run -d <device-id> --dart-define-from-file=secrets/build.json --dart-define=ENABLE_ANALYTICS=true
+```
+
+Disable DebugView afterwards with `adb shell setprop debug.firebase.analytics.app .none.`.
+
 ## Run the app
 
 ```powershell
@@ -235,6 +248,7 @@ Add these under **Settings → Secrets and variables → Actions**:
 | `KEYSTORE_PASSWORD` | Keystore password. |
 | `KEY_ALIAS` | Signing key alias. |
 | `KEY_PASSWORD` | Signing key password. |
+| `GOOGLE_SERVICES_JSON_BASE64` | Base64-encoded `android/app/google-services.json` for Firebase Analytics (required on tagged releases; optional with warning on manual APK builds). |
 | `OPENROUTER_API_KEY` | OpenRouter API key for automatic release-note editing with `openrouter/free`. If missing or processing fails, the draft keeps raw commit notes and the job summary warns that they were not processed by an LLM. |
 | `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | Service-account JSON key for `chimin.remindme` with **Release to production, exclude devices, and use Play App Signing** and **Manage store presence** permissions in Play Console. Enable the Google Play Android Developer API for its project. |
 

@@ -102,6 +102,8 @@ jobs:
         shell: bash
         env:
           BUILD_KEYSTORE_BASE64: ${{ secrets.BUILD_KEYSTORE_BASE64 }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           for name in GOOGLE_WEB_CLIENT_ID BUILD_KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
             if [[ -z "${!name//[[:space:]]/}" ]]; then
@@ -112,6 +114,14 @@ jobs:
           mkdir -p secrets
           jq -n --arg client_id "$GOOGLE_WEB_CLIENT_ID" '{GOOGLE_WEB_CLIENT_ID: $client_id}' > secrets/build.json
           printf '%s' "$BUILD_KEYSTORE_BASE64" | base64 --decode > secrets/build.keystore
+          if [[ -n "${GOOGLE_SERVICES_JSON_BASE64//[[:space:]]/}" ]]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > android/app/google-services.json
+          elif [[ "$EVENT_NAME" == "push" ]]; then
+            echo 'Required secret GOOGLE_SERVICES_JSON_BASE64 is missing.' >&2
+            exit 1
+          else
+            echo '::warning::GOOGLE_SERVICES_JSON_BASE64 is missing; building APK without Firebase Analytics.'
+          fi
 
       - run: flutter pub get
 
@@ -287,4 +297,4 @@ jobs:
         if: ${{ always() }}
         shell: bash
         run: |
-          rm -f -- secrets/build.keystore secrets/build.json
+          rm -f -- secrets/build.keystore secrets/build.json android/app/google-services.json
